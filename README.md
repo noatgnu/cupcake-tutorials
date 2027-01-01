@@ -1,61 +1,70 @@
 # Cupcake Tutorials
 
-Shared tutorial content, contract definitions, offline tutorial seed data, and deterministic builder for Cupcake LIMS clients (Apple, Android, and Windows).
+Shared interactive tutorial content, contracts, schemas, conformance fixtures, and seed builder for Cupcake (Apple, Android, and Windows).
 
-## Contents
+## Repository layout
 
-- `contract/`: shared screen, field, topic, and per-platform anchor contracts (`screens.json`, `fields.json`, `topics.json`, `anchors.json`).
-- `content/tutorials/`: tutorial step definitions (`*.json`) and display ordering (`order.json`).
-- `content/seed/source/`: shared Rab10 demonstration dataset (`rab10-demo.json`), reagent template steps (`rab10-template-steps.json`), monotonic `seed-version.json`, and `legacy-progress-v1.json`.
-- `content/seed/attachments/`: small sample media files bundled into the seeded session (under 500 KB total).
-- `tools/build.mjs`: deterministic builder that validates the seed against the pinned `cupcake-portable-format` v1 schemas, encrypts `tutorial-seed-v1.cupcakebackup`, and writes the bundle, contract copies, and NDJSON records under `dist/`.
-- `tools/validate.mjs` and `tools/validate.test.mjs`: content validator and unit tests.
-- `cupcake-portable-format/`: pinned `cupcake-portable-format` submodule (`v1.5.0`).
+- `VERSION`: repository semantic version.
+- `spec/`: normative format v2 specification (`tutorial-format-v2.md`), target vocabulary (`targets.md`), and versioning policy (`compatibility-policy.md`).
+- `schemas/v2/`: JSON Schema Draft 2020-12 definitions for tutorials, catalog indexes, targets, capabilities, and translations.
+- `contract/`: shared screens, fields, topics, per-platform anchors (`apple`, `android`, `windows`), build targets (`targets.json`), and capabilities/tokens (`capabilities.json`).
+- `content/tutorials/`: ordered tutorial JSON files (`order.json` + `<id>.json`) in English (`en`).
+- `content/translations/<bcp47>/`: optional per-language translation overlays (`<id>.json` and `tokens.json`).
+- `content/seed/`: Rab10 demo source data (`source/`), seed version (`source/seed-version.json`), and binary attachments (`attachments/`).
+- `fixtures/v2/`: resolver and token conformance fixtures (`manifest.json` + `tutorials/`).
+- `tools/`: build (`build.mjs`), validation (`validate.mjs`), reference resolver (`lib/conditions.mjs`, `lib/resolver.mjs`), conformance runner (`conformance.mjs`), and unit tests (`*.test.mjs`).
+- `cupcake-portable-format/`: pinned git submodule used to build and validate the encrypted `.cupcakebackup` seed.
+- `dist/`: generated build output (not committed). Contains:
+  - `dist/bundle/`: legacy format v1 bundle for backward compatibility.
+  - `dist/<target>/`: resolved format v2 bundles per target (`ios`, `macos`, `android-play`, `android-foss`, `windows`).
+  - `dist/contract/`: contract JSON files for app tests.
+  - `dist/records/`: generated seed NDJSON tables.
 
-## Identifier policy
+## Prerequisites
 
-- Every seeded record uses a fixed, deterministic UUID so tutorial completion rules can reference specific records across rebuilds.
-- All mutable records (`protocols`, `sections`, `steps`, `reagents`, `step_reagents`, `stored_reagents`, `reagent_actions`, `sessions`, `annotations`, `time_keepers`, `projects`, `instrument_jobs`, `metadata_tables`) keep `sourceServerId: null`.
-- Only portable format v1 server-keyed reference containers use a dedicated tutorial-only `sourceServerId` range:
-  - `storage_objects`: `900000001`..`900000003` (`Cold Room Shelf A`, `-20°C Freezer`, `Chemical Cabinet`)
-  - `instruments`: `900000101`..`900000105`
-  - `metadata_tables`: `900000201` (`Rab10 QC Samples`, linked to the seeded job through `metadataTableServerId`). Its columns use negative `localTempColumnId` values (`-900000300`..`-900000303`) so clients treat them as locally created and editable offline.
+- Node.js 20+
+- Initialized `cupcake-portable-format` submodule (`git submodule update --init`), or `CUPCAKE_PORTABLE_FORMAT` set to a local checkout.
 
-## How to build and test
+## Commands
 
-Prerequisites: Node.js 20+ and the initialized `cupcake-portable-format` submodule (or `CUPCAKE_PORTABLE_FORMAT` set to a local checkout).
+Build the seed, v1 bundle, per-target v2 bundles, and test contracts:
 
-```sh
+```bash
 node tools/build.mjs
-node --test tools/validate.test.mjs
 ```
 
-Optional flags and environment variables:
+Build a single target:
 
-- `--out <dir>` or `CUPCAKE_TUTORIALS_OUT`: output directory (default `dist/`).
-- `--existing-seed <path>`: reuse an existing encrypted `tutorial-seed-v1.cupcakebackup` when its decrypted payload is byte-identical to the rebuilt payload.
-- `CUPCAKE_PORTABLE_FORMAT`: override the path to `cupcake-portable-format`.
+```bash
+node tools/build.mjs --target android-foss
+```
 
-Outputs written under `dist/` (not committed):
+Run validation and resolver unit tests:
 
-- `dist/bundle/tutorial-seed-v1.cupcakebackup`
-- `dist/bundle/tutorials/index.json`
-- `dist/bundle/tutorials/legacy-progress-v1.json`
-- `dist/bundle/tutorials/*.json`
-- `dist/contract/tutorial-contract-{screens,anchors,fields}.json`
-- `dist/records/*.ndjson`
+```bash
+npm test
+```
+
+Run format v2 conformance fixtures:
+
+```bash
+npm run conformance
+```
 
 ## Syncing into client apps
 
-Each client app runs its own sync script against this repository:
+From the Apple repository (`Cupcake`):
 
-- Apple (`Cupcake`): `node Scripts/sync-tutorials.mjs` (or `--check` in CI)
-- Android (`CupcakeLIMS`): `node scripts/sync-tutorials.mjs` (or `--check` in CI)
+```bash
+node Scripts/sync-tutorials.mjs
+node Scripts/sync-tutorials.mjs --check
+```
 
-## Authoring tutorials
+From the Android repository (`CupcakeLIMS`):
 
-Add the definition as `content/tutorials/<id>.json`, with an ID that matches its filename and a `topic` from `contract/topics.json`, then add it to `content/tutorials/order.json` in display order next to the other tutorials with the same topic. Keep step IDs stable and bump the definition's `version` when inserting, removing, or reordering steps.
+```bash
+node scripts/sync-tutorials.mjs
+node scripts/sync-tutorials.mjs --check
+```
 
-For a new screen, register it in each client and add it to `contract/screens.json`. For a new control, attach its anchor on each client and list the effective identifiers in `contract/anchors.json`. For a new completion field, expose it in each client evaluator and describe its type or seed reference in `contract/fields.json`.
-
-Increase `seedVersion` in `content/seed/source/seed-version.json` when bundled records or attachments change. Tutorial copy edits can keep the existing `seedVersion`.
+Both scripts default to `./cupcake-tutorials` inside each app repo, or accept `--source <path>` or `CUPCAKE_TUTORIALS_REPO`.

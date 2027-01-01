@@ -1,13 +1,21 @@
 import fs from "node:fs";
-import { validateContent } from "./validate.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveTutorialForTarget } from "./lib/resolver.mjs";
+import {
+  loadContracts,
+  validateBuiltTutorial,
+  validateContracts,
+  validateTranslation,
+  validateTutorialV2
+} from "./validate.mjs";
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TOOLS_DIR, "..");
 const CONTENT_DIR = path.join(REPO_ROOT, "content");
 const SEED_DIR = path.join(CONTENT_DIR, "seed");
 const TUTORIALS_DIR = path.join(CONTENT_DIR, "tutorials");
+const TRANSLATIONS_DIR = path.join(CONTENT_DIR, "translations");
 const CONTRACT_DIR = path.join(REPO_ROOT, "contract");
 const FORMAT_REPO = path.resolve(
   process.env.CUPCAKE_PORTABLE_FORMAT ||
@@ -70,7 +78,7 @@ function encodeNdjson(rows) {
   return Buffer.from(rows.map((row) => JSON.stringify(row)).join("\n") + "\n", "utf8");
 }
 
-function validateTutorials(tutorialsDir) {
+function validateTutorials(tutorialsDir, topics) {
   const filenames = fs
     .readdirSync(tutorialsDir)
     .filter((name) => name.endsWith(".json") && name !== "order.json")
@@ -80,11 +88,14 @@ function validateTutorials(tutorialsDir) {
   }
   const order = JSON.parse(fs.readFileSync(path.join(tutorialsDir, "order.json"), "utf8"));
   const expected = new Set(filenames.map((name) => name.slice(0, -5)));
-  if (!Array.isArray(order) || order.length !== expected.size ||
-      new Set(order).size !== expected.size || order.some((id) => !expected.has(id))) {
+  if (
+    !Array.isArray(order) ||
+    order.length !== expected.size ||
+    new Set(order).size !== expected.size ||
+    order.some((id) => !expected.has(id))
+  ) {
     throw new Error("Tutorial order must list each tutorial file exactly once");
   }
-  const topics = JSON.parse(fs.readFileSync(path.join(CONTRACT_DIR, "topics.json"), "utf8"));
   const finishedTopics = new Set();
   let currentTopic = null;
   const files = [];
@@ -134,9 +145,54 @@ function validateTutorials(tutorialsDir) {
         throw new Error(`Tutorial ${name} step ${step.id} has unknown completion kind`);
       }
     }
-    files.push({ name, fullPath, raw });
+    files.push({ id, name, fullPath, raw, parsed });
   }
   return files;
+}
+
+function loadTranslations(tutorialFiles, contract, { allowStale = false } = {}) {
+  const byLanguage = new Map();
+  if (!fs.existsSync(TRANSLATIONS_DIR)) {
+    return byLanguage;
+  }
+  const byId = new Map(tutorialFiles.map((file) => [file.id, file.parsed]));
+  const langDirs = fs
+    .readdirSync(TRANSLATIONS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  for (const lang of langDirs) {
+    const dir = path.join(TRANSLATIONS_DIR, lang);
+    const overlays = new Map();
+    let tokenFallbacks = null;
+    for (const entry of fs.readdirSync(dir).filter((name) => name.endsWith(".json")).sort()) {
+      const parsed = JSON.parse(fs.readFileSync(path.join(dir, entry), "utf8"));
+      if (entry === "tokens.json") {
+        tokenFallbacks = parsed;
+        continue;
+      }
+      const id = entry.slice(0, -5);
+      const source = byId.get(id);
+      if (!source) {
+        throw new Error(`Translation ${lang}/${entry} references unknown tutorial ${id}`);
+      }
+      if (parsed.language !== lang) {
+        throw new Error(`Translation ${lang}/${entry} language ${parsed.language} does not match directory ${lang}`);
+      }
+      if (allowStale && parsed.sourceVersion !== source.version) {
+        console.warn(
+          `Skipping stale translation ${lang}/${id} (sourceVersion ${parsed.sourceVersion} != ${source.version}); falling back to English.`
+        );
+        continue;
+      }
+      validateTranslation(parsed, source, contract);
+      overlays.set(id, parsed);
+    }
+    if (overlays.size > 0 || tokenFallbacks) {
+      byLanguage.set(lang, { overlays, tokenFallbacks });
+    }
+  }
+  return byLanguage;
 }
 
 async function importFormatLibs() {
@@ -581,24 +637,136 @@ function buildPayloadBuffer(tables, payloadLib, recordsDir) {
   return payloadLib.packPayload(metadata, sources);
 }
 
-function writeTargetBundle(targetDir, backupBuffer, tutorialFiles, index) {
+function writeV1Bundle(targetDir, backupBuffer, tutorialFiles, index) {
   fs.mkdirSync(targetDir, { recursive: true });
   fs.writeFileSync(path.join(targetDir, "tutorial-seed-v1.cupcakebackup"), backupBuffer);
   const targetTutorialsDir = path.join(targetDir, "tutorials");
   fs.mkdirSync(targetTutorialsDir, { recursive: true });
   fs.writeFileSync(path.join(targetTutorialsDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
-  fs.copyFileSync(path.join(SEED_DIR, "source", "legacy-progress-v1.json"),
-    path.join(targetTutorialsDir, "legacy-progress-v1.json"));
+  fs.copyFileSync(
+    path.join(SEED_DIR, "source", "legacy-progress-v1.json"),
+    path.join(targetTutorialsDir, "legacy-progress-v1.json")
+  );
   for (const file of tutorialFiles) {
     fs.writeFileSync(path.join(targetTutorialsDir, file.name), file.raw, "utf8");
   }
 }
 
+function writeV2TargetBundle(
+  targetDir,
+  targetId,
+  backupBuffer,
+  seedVersion,
+  seedSHA256,
+  tutorialFiles,
+  translations,
+  contract
+) {
+  fs.rmSync(targetDir, { recursive: true, force: true });
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(path.join(targetDir, "tutorial-seed-v1.cupcakebackup"), backupBuffer);
+  const targetTutorialsDir = path.join(targetDir, "tutorials");
+  fs.mkdirSync(targetTutorialsDir, { recursive: true });
+  fs.copyFileSync(
+    path.join(SEED_DIR, "source", "legacy-progress-v1.json"),
+    path.join(targetTutorialsDir, "legacy-progress-v1.json")
+  );
+
+  const builtIds = [];
+  for (const file of tutorialFiles) {
+    const resolved = resolveTutorialForTarget(file.parsed, targetId, contract, null);
+    if (!resolved) {
+      continue;
+    }
+    validateBuiltTutorial(resolved, contract);
+    builtIds.push(resolved.id);
+    fs.writeFileSync(
+      path.join(targetTutorialsDir, file.name),
+      JSON.stringify(resolved, null, 2) + "\n",
+      "utf8"
+    );
+  }
+
+  const languages = ["en"];
+  for (const [lang, pack] of translations.entries()) {
+    const localeDir = path.join(targetTutorialsDir, "locales", lang);
+    let wroteAny = false;
+    for (const file of tutorialFiles) {
+      const overlay = pack.overlays.get(file.id);
+      if (!overlay) {
+        continue;
+      }
+      const resolved = resolveTutorialForTarget(file.parsed, targetId, contract, overlay);
+      if (!resolved) {
+        continue;
+      }
+      validateBuiltTutorial(resolved, contract);
+      if (!wroteAny) {
+        fs.mkdirSync(localeDir, { recursive: true });
+        wroteAny = true;
+      }
+      fs.writeFileSync(
+        path.join(localeDir, file.name),
+        JSON.stringify(resolved, null, 2) + "\n",
+        "utf8"
+      );
+    }
+    if (wroteAny) {
+      if (pack.tokenFallbacks) {
+        const localized = {};
+        for (const [tokenName, byTarget] of Object.entries(pack.tokenFallbacks)) {
+          if (typeof byTarget?.[targetId] === "string") {
+            localized[tokenName] = byTarget[targetId];
+          }
+        }
+        if (Object.keys(localized).length > 0) {
+          fs.writeFileSync(
+            path.join(localeDir, "tokens.json"),
+            JSON.stringify(localized, null, 2) + "\n",
+            "utf8"
+          );
+        }
+      }
+      languages.push(lang);
+    }
+  }
+
+  const tokenFallbacks = {};
+  for (const [tokenName, tokenDef] of Object.entries(contract.capabilities.tokens ?? {})) {
+    tokenFallbacks[tokenName] = tokenDef.fallback[targetId];
+  }
+
+  const indexV2 = {
+    version: 2,
+    target: targetId,
+    language: "en",
+    languages,
+    tutorials: builtIds,
+    seedVersion,
+    seedSHA256,
+    tokenFallbacks
+  };
+  fs.writeFileSync(
+    path.join(targetTutorialsDir, "index.json"),
+    JSON.stringify(indexV2, null, 2) + "\n",
+    "utf8"
+  );
+  return builtIds;
+}
+
 function writeTestContract(targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
   for (const name of ["screens", "anchors", "fields"]) {
-    fs.copyFileSync(path.join(CONTRACT_DIR, `${name}.json`),
-      path.join(targetDir, `tutorial-contract-${name}.json`));
+    fs.copyFileSync(
+      path.join(CONTRACT_DIR, `${name}.json`),
+      path.join(targetDir, `tutorial-contract-${name}.json`)
+    );
+  }
+  for (const name of ["targets", "capabilities"]) {
+    fs.copyFileSync(
+      path.join(CONTRACT_DIR, `${name}.json`),
+      path.join(targetDir, `tutorial-contract-${name}.json`)
+    );
   }
 }
 
@@ -607,23 +775,40 @@ function parseArgs(argv) {
     ? path.resolve(process.env.CUPCAKE_TUTORIALS_OUT)
     : path.join(REPO_ROOT, "dist");
   let existingSeed = null;
+  let targetFilter = null;
+  let allowStaleTranslations = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--out" && argv[i + 1]) {
       outDir = path.resolve(argv[++i]);
     } else if (argv[i] === "--existing-seed" && argv[i + 1]) {
       existingSeed = path.resolve(argv[++i]);
+    } else if (argv[i] === "--target" && argv[i + 1]) {
+      targetFilter = argv[++i];
+    } else if (argv[i] === "--allow-stale-translations") {
+      allowStaleTranslations = true;
     } else {
       throw new Error(`Unknown argument: ${argv[i]}`);
     }
   }
-  return { outDir, existingSeed };
+  return { outDir, existingSeed, targetFilter, allowStaleTranslations };
 }
 
 async function main() {
-  const { outDir, existingSeed } = parseArgs(process.argv.slice(2));
+  const { outDir, existingSeed, targetFilter, allowStaleTranslations } = parseArgs(
+    process.argv.slice(2)
+  );
   if (!fs.existsSync(path.join(FORMAT_REPO, "tools", "lib"))) {
     throw new Error(`cupcake-portable-format not found at ${FORMAT_REPO}`);
   }
+  const contract = loadContracts();
+  validateContracts(contract);
+
+  const allTargetIds = Object.keys(contract.targets.targets);
+  if (targetFilter && !allTargetIds.includes(targetFilter)) {
+    throw new Error(`Unknown --target ${targetFilter}. Expected one of: ${allTargetIds.join(", ")}`);
+  }
+  const selectedTargets = targetFilter ? [targetFilter] : allTargetIds;
+
   const { payload, envelope, validator } = await importFormatLibs();
   const schemasDir = path.join(FORMAT_REPO, "schemas", "v1");
   const schemas = validator.loadV1Schemas(schemasDir);
@@ -634,16 +819,21 @@ async function main() {
   const templateSteps = JSON.parse(
     fs.readFileSync(path.join(SEED_DIR, "source", "rab10-template-steps.json"), "utf8")
   );
-  const tutorialFiles = validateTutorials(TUTORIALS_DIR);
+  const tutorialFiles = validateTutorials(TUTORIALS_DIR, contract.topics);
+  const translations = loadTranslations(tutorialFiles, contract, {
+    allowStale: allowStaleTranslations
+  });
 
-  const { seedVersion } = JSON.parse(fs.readFileSync(path.join(SEED_DIR, "source", "seed-version.json"), "utf8"));
+  const { seedVersion } = JSON.parse(
+    fs.readFileSync(path.join(SEED_DIR, "source", "seed-version.json"), "utf8")
+  );
   if (!Number.isSafeInteger(seedVersion) || seedVersion < 1) {
     throw new Error("seedVersion must be a positive integer");
   }
 
   const tables = buildTables(demo, templateSteps, validator.deterministicUuidV3);
   for (const tutorial of tutorialFiles) {
-    validateContent(JSON.parse(tutorial.raw), tables);
+    validateTutorialV2(tutorial.parsed, tables, contract);
   }
   const payloadBuffer = buildPayloadBuffer(tables, payload, path.join(outDir, "records"));
   const { manifest, files } = payload.unpackPayload(payloadBuffer);
@@ -668,14 +858,30 @@ async function main() {
     throw new Error("Decrypted envelope did not match original payload");
   }
 
-  const index = {
+  const seedSHA256 = payload.sha256Hex(encrypted);
+  const indexV1 = {
     version: 1,
-    tutorials: tutorialFiles.map(({ name }) => name.slice(0, -5)),
+    tutorials: tutorialFiles.map(({ id }) => id),
     seedVersion,
-    seedSHA256: payload.sha256Hex(encrypted)
+    seedSHA256
   };
-  writeTargetBundle(path.join(outDir, "bundle"), encrypted, tutorialFiles, index);
+  writeV1Bundle(path.join(outDir, "bundle"), encrypted, tutorialFiles, indexV1);
   writeTestContract(path.join(outDir, "contract"));
+
+  const targetCounts = {};
+  for (const targetId of selectedTargets) {
+    const builtIds = writeV2TargetBundle(
+      path.join(outDir, targetId),
+      targetId,
+      encrypted,
+      seedVersion,
+      seedSHA256,
+      tutorialFiles,
+      translations,
+      contract
+    );
+    targetCounts[targetId] = builtIds.length;
+  }
 
   const payloadSha256 = payload.sha256Hex(payloadBuffer);
   console.log("Built tutorial-seed-v1.cupcakebackup successfully.");
@@ -685,6 +891,7 @@ async function main() {
   console.log(`Encrypted bytes: ${encrypted.length}`);
   console.log(`Record counts: ${JSON.stringify(summary.recordCounts)}`);
   console.log(`Attachments: ${summary.attachmentIds.join(", ")}`);
+  console.log(`Targets built: ${JSON.stringify(targetCounts)}`);
   console.log(`Tutorials written: ${tutorialFiles.map((f) => f.name).join(", ")}`);
 }
 

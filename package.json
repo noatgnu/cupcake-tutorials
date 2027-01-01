@@ -1,0 +1,14 @@
+{
+  "name": "cupcake-tutorials",
+  "version": "1.0.0",
+  "description": "Shared tutorial content, contracts, seed data, and builder for Cupcake LIMS clients.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tools/validate.test.mjs"
+  }
+}

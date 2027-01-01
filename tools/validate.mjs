@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
 function readContract(name) {
-  return JSON.parse(fs.readFileSync(new URL(`./contract/${name}.json`, import.meta.url), "utf8"));
+  return JSON.parse(fs.readFileSync(new URL(`../contract/${name}.json`, import.meta.url), "utf8"));
 }
 
 const screens = readContract("screens");

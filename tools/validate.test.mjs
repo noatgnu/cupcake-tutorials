@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateContent } from "./validate-content.mjs";
+import { validateContent } from "./validate.mjs";
 
 const protocolId = "11111111-0000-4000-8000-000000000001";
 const tables = { protocols: [{ id: protocolId, sections: [] }], sessions: [{ id: "session" }] };

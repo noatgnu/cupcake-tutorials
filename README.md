@@ -1,16 +1,16 @@
-# Tutorial Seed
+# Cupcake Tutorials
 
-This folder is the single source of truth for the offline tutorial notebook bundled in both the Apple (`Cupcake`) and Android (`CupcakeLIMS`) apps.
+Shared tutorial content, contract definitions, offline tutorial seed data, and deterministic builder for Cupcake LIMS clients (Apple, Android, and Windows).
 
 ## Contents
 
-- `source/rab10-demo.json`: shared Rab10 expression and purification dataset used by both `Scripts/seed_appstore_demo.py` and `build-seed.mjs`.
-- `source/rab10-template-steps.json`: `<cupcake-reagent>` dynamic template step markup compiled by `build-seed.mjs` into `%<stepReagentId>.scaled_quantity%`, `%<stepReagentId>.quantity%`, `%<stepReagentId>.unit%`, and `%<stepReagentId>.name%` tokens and corresponding `step_reagents` rows.
-- `source/seed-version.json`: monotonic integer seed version (`4`) embedded into `tutorials/index.json` to drive transactional tutorial notebook upgrades.
-- `attachments/`: small media files bundled into the sample session (`33333333-0001-4000-8000-000000000002.png` and `33333333-0001-4000-8000-000000000003.m4a`, under 500 KB total).
-- `records/`: generated portable format v1 NDJSON record files written by `build-seed.mjs`.
-- `tutorials/`: shared tutorial step definitions (`run-a-session.json`, `use-a-reagent.json`, `project-and-job.json`, `template-reagents.json`, `author-a-protocol.json`, `bench-mode.json`, `lab-annotations.json`, `manage-inventory.json`, `bench-mode-commands.json`, `explore-instruments.json`, `rich-media-notes.json`, `active-timers.json`, `find-your-way-around.json`, `describe-job-samples.json`).
-- `build-seed.mjs`: deterministic builder that validates the seed against `cupcake-portable-format` v1 schemas, encrypts it with passphrase `cupcake-tutorial-seed-v1`, and writes the output bundle and tutorial JSON files into both apps.
+- `contract/`: shared screen, field, topic, and per-platform anchor contracts (`screens.json`, `fields.json`, `topics.json`, `anchors.json`).
+- `content/tutorials/`: tutorial step definitions (`*.json`) and display ordering (`order.json`).
+- `content/seed/source/`: shared Rab10 demonstration dataset (`rab10-demo.json`), reagent template steps (`rab10-template-steps.json`), monotonic `seed-version.json`, and `legacy-progress-v1.json`.
+- `content/seed/attachments/`: small sample media files bundled into the seeded session (under 500 KB total).
+- `tools/build.mjs`: deterministic builder that validates the seed against the pinned `cupcake-portable-format` v1 schemas, encrypts `tutorial-seed-v1.cupcakebackup`, and writes the bundle, contract copies, and NDJSON records under `dist/`.
+- `tools/validate.mjs` and `tools/validate.test.mjs`: content validator and unit tests.
+- `cupcake-portable-format/`: pinned `cupcake-portable-format` submodule (`v1.5.0`).
 
 ## Identifier policy
 
@@ -19,39 +19,43 @@ This folder is the single source of truth for the offline tutorial notebook bund
 - Only portable format v1 server-keyed reference containers use a dedicated tutorial-only `sourceServerId` range:
   - `storage_objects`: `900000001`..`900000003` (`Cold Room Shelf A`, `-20°C Freezer`, `Chemical Cabinet`)
   - `instruments`: `900000101`..`900000105`
-  - `metadata_tables`: `900000201` (`Rab10 QC Samples`, linked to the seeded job through `metadataTableServerId`). Its columns use negative `localTempColumnId` values (`-900000300`..`-900000303`) so both apps treat them as locally created and editable offline.
+  - `metadata_tables`: `900000201` (`Rab10 QC Samples`, linked to the seeded job through `metadataTableServerId`). Its columns use negative `localTempColumnId` values (`-900000300`..`-900000303`) so clients treat them as locally created and editable offline.
 
-## How to rebuild
+## How to build and test
 
-Prerequisites: Node.js 18+ and a local checkout of `cupcake-portable-format`.
+Prerequisites: Node.js 20+ and the initialized `cupcake-portable-format` submodule (or `CUPCAKE_PORTABLE_FORMAT` set to a local checkout).
 
 ```sh
-node TutorialSeed/build-seed.mjs
+node tools/build.mjs
+node --test tools/validate.test.mjs
 ```
 
-Optional environment variables:
+Optional flags and environment variables:
 
-- `CUPCAKE_PORTABLE_FORMAT`: path to the `cupcake-portable-format` repo (default `~/Documents/GitHub/cupcake-portable-format`).
-- `CUPCAKE_ANDROID_REPO`: path to the `CupcakeLIMS` Android repo (default `~/AndroidStudioProjects/CupcakeLIMS`).
+- `--out <dir>` or `CUPCAKE_TUTORIALS_OUT`: output directory (default `dist/`).
+- `--existing-seed <path>`: reuse an existing encrypted `tutorial-seed-v1.cupcakebackup` when its decrypted payload is byte-identical to the rebuilt payload.
+- `CUPCAKE_PORTABLE_FORMAT`: override the path to `cupcake-portable-format`.
 
-Outputs written by the script:
+Outputs written under `dist/` (not committed):
 
-- `TutorialSeed/records/*.ndjson`
-- `Cupcake/Resources/Tutorial/tutorial-seed-v1.cupcakebackup`
-- `Cupcake/Resources/Tutorial/tutorials/*.json`
-- `<CupcakeLIMS>/app/src/main/assets/tutorial/tutorial-seed-v1.cupcakebackup`
-- `<CupcakeLIMS>/app/src/main/assets/tutorial/tutorials/*.json`
+- `dist/bundle/tutorial-seed-v1.cupcakebackup`
+- `dist/bundle/tutorials/index.json`
+- `dist/bundle/tutorials/legacy-progress-v1.json`
+- `dist/bundle/tutorials/*.json`
+- `dist/contract/tutorial-contract-{screens,anchors,fields}.json`
+- `dist/records/*.ndjson`
 
-## Verification
+## Syncing into client apps
 
-1. Run `node TutorialSeed/build-seed.mjs` twice and confirm the printed `Payload sha256` is identical on both runs (only the envelope's random salt and nonce change).
-2. Run `node tools/conformance.mjs` inside `cupcake-portable-format`.
-3. Run the Apple and Android backup restore unit tests against `tutorial-seed-v1.cupcakebackup`.
+Each client app runs its own sync script against this repository:
+
+- Apple (`Cupcake`): `node Scripts/sync-tutorials.mjs` (or `--check` in CI)
+- Android (`CupcakeLIMS`): `node scripts/sync-tutorials.mjs` (or `--check` in CI)
 
 ## Authoring tutorials
 
-Add the definition as `tutorials/<id>.json`, with an ID that matches its filename and a `topic` from `contract/topics.json`, then add it to `tutorials/order.json` in display order, next to the other tutorials with the same topic. The apps group the tutorial list by topic and search titles, summaries, topics and step titles. Keep step IDs stable. Increase the definition's `version` when inserting, removing, or reordering its steps. The frozen `source/legacy-progress-v1.json` maps progress saved by the original tutorial release.
+Add the definition as `content/tutorials/<id>.json`, with an ID that matches its filename and a `topic` from `contract/topics.json`, then add it to `content/tutorials/order.json` in display order next to the other tutorials with the same topic. Keep step IDs stable and bump the definition's `version` when inserting, removing, or reordering steps.
 
-For a new screen, register the screen on both clients and add it to `contract/screens.json`. For a new control, attach its anchor on each client and list the effective identifiers in `contract/anchors.json`. For a new completion field, expose it through both evaluators and describe its type or seed reference in `contract/fields.json`.
+For a new screen, register it in each client and add it to `contract/screens.json`. For a new control, attach its anchor on each client and list the effective identifiers in `contract/anchors.json`. For a new completion field, expose it in each client evaluator and describe its type or seed reference in `contract/fields.json`.
 
-Increase `seedVersion` in `source/seed-version.json` when the bundled records or attachments change. Tutorial copy edits can retain the seed version. The builder emits `tutorials/index.json` with the catalog order, seed version, and encrypted seed digest. Compare Apple and Android outputs from the same run because each run creates a fresh encrypted envelope.
+Increase `seedVersion` in `content/seed/source/seed-version.json` when bundled records or attachments change. Tutorial copy edits can keep the existing `seedVersion`.

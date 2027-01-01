@@ -1,18 +1,17 @@
 import fs from "node:fs";
-import { validateContent } from "./validate-content.mjs";
-import os from "node:os";
+import { validateContent } from "./validate.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const SEED_DIR = path.dirname(fileURLToPath(import.meta.url));
-const CUPCAKE_REPO = path.resolve(SEED_DIR, "..");
+const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(TOOLS_DIR, "..");
+const CONTENT_DIR = path.join(REPO_ROOT, "content");
+const SEED_DIR = path.join(CONTENT_DIR, "seed");
+const TUTORIALS_DIR = path.join(CONTENT_DIR, "tutorials");
+const CONTRACT_DIR = path.join(REPO_ROOT, "contract");
 const FORMAT_REPO = path.resolve(
   process.env.CUPCAKE_PORTABLE_FORMAT ||
-    path.join(os.homedir(), "Documents", "GitHub", "cupcake-portable-format")
-);
-const ANDROID_REPO = path.resolve(
-  process.env.CUPCAKE_ANDROID_REPO ||
-    path.join(os.homedir(), "AndroidStudioProjects", "CupcakeLIMS")
+    path.join(REPO_ROOT, "cupcake-portable-format")
 );
 
 const PASSPHRASE = "cupcake-tutorial-seed-v1";
@@ -77,7 +76,7 @@ function validateTutorials(tutorialsDir) {
     .filter((name) => name.endsWith(".json") && name !== "order.json")
     .sort();
   if (filenames.length === 0) {
-    throw new Error("No tutorial JSON files found in TutorialSeed/tutorials");
+    throw new Error("No tutorial JSON files found in content/tutorials");
   }
   const order = JSON.parse(fs.readFileSync(path.join(tutorialsDir, "order.json"), "utf8"));
   const expected = new Set(filenames.map((name) => name.slice(0, -5)));
@@ -85,7 +84,7 @@ function validateTutorials(tutorialsDir) {
       new Set(order).size !== expected.size || order.some((id) => !expected.has(id))) {
     throw new Error("Tutorial order must list each tutorial file exactly once");
   }
-  const topics = JSON.parse(fs.readFileSync(path.join(tutorialsDir, "..", "contract", "topics.json"), "utf8"));
+  const topics = JSON.parse(fs.readFileSync(path.join(CONTRACT_DIR, "topics.json"), "utf8"));
   const finishedTopics = new Set();
   let currentTopic = null;
   const files = [];
@@ -548,8 +547,7 @@ function buildTables(demo, templateSteps, deterministicUuidV3) {
   };
 }
 
-function buildPayloadBuffer(tables, payloadLib) {
-  const recordsDir = path.join(SEED_DIR, "records");
+function buildPayloadBuffer(tables, payloadLib, recordsDir) {
   fs.mkdirSync(recordsDir, { recursive: true });
 
   const sources = [];
@@ -599,12 +597,33 @@ function writeTargetBundle(targetDir, backupBuffer, tutorialFiles, index) {
 function writeTestContract(targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
   for (const name of ["screens", "anchors", "fields"]) {
-    fs.copyFileSync(path.join(SEED_DIR, "contract", `${name}.json`),
+    fs.copyFileSync(path.join(CONTRACT_DIR, `${name}.json`),
       path.join(targetDir, `tutorial-contract-${name}.json`));
   }
 }
 
+function parseArgs(argv) {
+  let outDir = process.env.CUPCAKE_TUTORIALS_OUT
+    ? path.resolve(process.env.CUPCAKE_TUTORIALS_OUT)
+    : path.join(REPO_ROOT, "dist");
+  let existingSeed = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--out" && argv[i + 1]) {
+      outDir = path.resolve(argv[++i]);
+    } else if (argv[i] === "--existing-seed" && argv[i + 1]) {
+      existingSeed = path.resolve(argv[++i]);
+    } else {
+      throw new Error(`Unknown argument: ${argv[i]}`);
+    }
+  }
+  return { outDir, existingSeed };
+}
+
 async function main() {
+  const { outDir, existingSeed } = parseArgs(process.argv.slice(2));
+  if (!fs.existsSync(path.join(FORMAT_REPO, "tools", "lib"))) {
+    throw new Error(`cupcake-portable-format not found at ${FORMAT_REPO}`);
+  }
   const { payload, envelope, validator } = await importFormatLibs();
   const schemasDir = path.join(FORMAT_REPO, "schemas", "v1");
   const schemas = validator.loadV1Schemas(schemasDir);
@@ -615,25 +634,35 @@ async function main() {
   const templateSteps = JSON.parse(
     fs.readFileSync(path.join(SEED_DIR, "source", "rab10-template-steps.json"), "utf8")
   );
-  const tutorialFiles = validateTutorials(path.join(SEED_DIR, "tutorials"));
+  const tutorialFiles = validateTutorials(TUTORIALS_DIR);
 
   const { seedVersion } = JSON.parse(fs.readFileSync(path.join(SEED_DIR, "source", "seed-version.json"), "utf8"));
   if (!Number.isSafeInteger(seedVersion) || seedVersion < 1) {
     throw new Error("seedVersion must be a positive integer");
-  }
-  if (!fs.existsSync(path.join(ANDROID_REPO, "app", "src", "main"))) {
-    throw new Error(`Android source not found at ${ANDROID_REPO}`);
   }
 
   const tables = buildTables(demo, templateSteps, validator.deterministicUuidV3);
   for (const tutorial of tutorialFiles) {
     validateContent(JSON.parse(tutorial.raw), tables);
   }
-  const payloadBuffer = buildPayloadBuffer(tables, payload);
+  const payloadBuffer = buildPayloadBuffer(tables, payload, path.join(outDir, "records"));
   const { manifest, files } = payload.unpackPayload(payloadBuffer);
   const summary = validator.validateNotebookV1(manifest, files, schemas);
 
-  const encrypted = envelope.encryptEnvelope(payloadBuffer, PASSPHRASE);
+  let encrypted;
+  if (existingSeed && fs.existsSync(existingSeed)) {
+    const candidate = fs.readFileSync(existingSeed);
+    let matches = false;
+    try {
+      const decryptedCandidate = envelope.decryptEnvelope(candidate, PASSPHRASE);
+      matches = decryptedCandidate.equals(payloadBuffer);
+    } catch {
+      matches = false;
+    }
+    encrypted = matches ? candidate : envelope.encryptEnvelope(payloadBuffer, PASSPHRASE);
+  } else {
+    encrypted = envelope.encryptEnvelope(payloadBuffer, PASSPHRASE);
+  }
   const roundTripped = envelope.decryptEnvelope(encrypted, PASSPHRASE);
   if (!roundTripped.equals(payloadBuffer)) {
     throw new Error("Decrypted envelope did not match original payload");
@@ -645,21 +674,18 @@ async function main() {
     seedVersion,
     seedSHA256: payload.sha256Hex(encrypted)
   };
-  const appleTarget = path.join(CUPCAKE_REPO, "Cupcake", "Resources", "Tutorial");
-  const androidTarget = path.join(ANDROID_REPO, "app", "src", "main", "assets", "tutorial");
-  writeTargetBundle(appleTarget, encrypted, tutorialFiles, index);
-  writeTargetBundle(androidTarget, encrypted, tutorialFiles, index);
-  writeTestContract(path.join(CUPCAKE_REPO, "CupcakeTests", "Resources"));
-  writeTestContract(path.join(ANDROID_REPO, "app", "src", "test", "resources"));
+  writeTargetBundle(path.join(outDir, "bundle"), encrypted, tutorialFiles, index);
+  writeTestContract(path.join(outDir, "contract"));
 
   const payloadSha256 = payload.sha256Hex(payloadBuffer);
   console.log("Built tutorial-seed-v1.cupcakebackup successfully.");
+  console.log(`Output directory: ${outDir}`);
   console.log(`Payload bytes: ${payloadBuffer.length}`);
   console.log(`Payload sha256: ${payloadSha256}`);
   console.log(`Encrypted bytes: ${encrypted.length}`);
   console.log(`Record counts: ${JSON.stringify(summary.recordCounts)}`);
   console.log(`Attachments: ${summary.attachmentIds.join(", ")}`);
-  console.log(`Tutorials copied: ${tutorialFiles.map((f) => f.name).join(", ")}`);
+  console.log(`Tutorials written: ${tutorialFiles.map((f) => f.name).join(", ")}`);
 }
 
 main().catch((err) => {

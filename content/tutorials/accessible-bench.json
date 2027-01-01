@@ -1,18 +1,23 @@
 {
   "id": "accessible-bench",
-  "version": 1,
+  "version": 2,
   "title": "Accessible & interruption-safe Bench Mode",
   "summary": "Configure reading comfort and external controllers, track steps with checklists, switch to Focus Mode, and practice simulated hardware and safe confirmations.",
   "topic": "Bench Mode",
   "estimatedMinutes": 5,
+  "requires": "feature.benchMode",
   "steps": [
     {
       "id": "open-accessibility-settings",
       "title": "Open Accessibility Settings",
       "body": "Open Settings and select Accessibility to review Protocol Line Spacing, Atkinson Hyperlegible, Larger Tap Targets, and External Controllers & Shortcuts.",
-      "bodyOverrides": {
-        "android": "Open the More tab, choose Settings, and open Accessibility to review Protocol Line Spacing, Atkinson Hyperlegible, Larger Tap Targets, and External Controllers & Shortcuts."
-      },
+      "variants": [
+        {
+          "id": "android-accessibility-settings",
+          "when": "platform:android",
+          "body": "Open the More tab, choose Settings, and open Accessibility to review Protocol Line Spacing, Atkinson Hyperlegible, Larger Tap Targets, and External Controllers & Shortcuts."
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "accessibilitySettings"
@@ -58,7 +63,36 @@
     {
       "id": "practice-simulated-hardware",
       "title": "Practice simulated controllers & confirmations",
-      "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons and simulated photo capture without physical hardware. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C / Escape or your controller.",
+      "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons and simulated photo capture without physical hardware. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C, Escape, or your controller.",
+      "variants": [
+        {
+          "id": "ios-controllers-and-watch",
+          "when": {
+            "all": [
+              "platform:apple",
+              "watch"
+            ]
+          },
+          "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons, media keys, and simulated photo capture without physical hardware. You can also control steps from a paired Apple Watch. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C, Escape, or your controller."
+        },
+        {
+          "id": "android-play-controllers-and-watch",
+          "when": {
+            "all": [
+              "platform:android",
+              "watch"
+            ]
+          },
+          "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons, keyboard shortcuts, and simulated photo capture without physical hardware. You can also control steps from a paired Wear OS watch. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C, Escape, or your controller."
+        },
+        {
+          "id": "controllers-no-watch",
+          "when": {
+            "not": "watch"
+          },
+          "body": "Open the Bench menu and choose Simulate Controller to test external controller buttons, keyboard shortcuts, and simulated photo capture without physical hardware. Resetting a timer, clearing a sketch, or deleting a note always asks for confirmation that you can answer with C, Escape, or your controller."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

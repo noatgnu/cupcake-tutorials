@@ -1,6 +1,6 @@
 {
   "id": "find-your-way-around",
-  "version": 1,
+  "version": 2,
   "title": "Find your way around",
   "summary": "Tour the main tabs for sessions, stock, jobs, and protocols, and learn where Settings and Help live.",
   "topic": "Getting started",
@@ -28,13 +28,15 @@
       "id": "open-storage",
       "title": "Open storage",
       "body": "Storage locations hold your stocked reagents, along with each item's quantity and history. Open the Inventory tab.",
-      "bodyOverrides": {
-        "android": "Storage locations hold your stocked reagents, along with each item's quantity and history. Open the Storage tab."
-      },
       "anchor": "tab.inventory",
-      "anchorOverrides": {
-        "android": "tab.storage"
-      },
+      "variants": [
+        {
+          "id": "android-storage-tab",
+          "when": "platform:android",
+          "body": "Storage locations hold your stocked reagents, along with each item's quantity and history. Open the Storage tab.",
+          "anchor": "tab.storage"
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "storageList"
@@ -63,10 +65,29 @@
     {
       "id": "settings-and-help",
       "title": "Settings and Help",
-      "body": "Settings holds appearance, backups, metadata, and Help, where you can reopen the Tutorials list at any time. On a Mac, choose Cupcake > Settings. On iPhone and iPad, use the gear next to the tabs.",
-      "bodyOverrides": {
-        "android": "The More tab holds projects, instruments, settings, and Help, where you can reopen the Tutorials list at any time."
-      },
+      "body": "Settings holds appearance, backups, metadata, and Help, where you can reopen the Tutorials list at any time.",
+      "variants": [
+        {
+          "id": "ios-settings",
+          "when": "target:ios",
+          "body": "Settings holds appearance, backups, metadata, and Help, where you can reopen the Tutorials list at any time. Use the gear next to the tabs to open Settings."
+        },
+        {
+          "id": "macos-settings",
+          "when": "target:macos",
+          "body": "Settings holds appearance, backups, metadata, and Help, where you can reopen the Tutorials list at any time. Choose Cupcake > Settings to open Settings."
+        },
+        {
+          "id": "android-settings",
+          "when": "platform:android",
+          "body": "The More tab holds projects, instruments, settings, and Help, where you can reopen the Tutorials list at any time."
+        },
+        {
+          "id": "windows-settings",
+          "when": "platform:windows",
+          "body": "Settings sits at the bottom of the navigation pane and holds appearance, metadata, and Help, where you can reopen the Tutorials list at any time."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   renderTokens,
   resolveTutorialAtRuntime,
@@ -269,7 +272,7 @@ test("translation overlay applies localized text and preserves structure and tok
         variants: [
           {
             id: "foss",
-            when: { not: "translation.onDevice" },
+            when: "platform:android",
             body: "Transcribe with {{transcription.engines}}. No translation."
           }
         ],
@@ -605,4 +608,58 @@ test("version bump restarts saved progress when a previously skipped step appear
   const effectiveCompleted =
     savedProgress.tutorialVersion === resolvedV2.version ? savedProgress.completedStepIds : [];
   assert.deepEqual(effectiveCompleted, []);
+});
+
+test("WP5 content resolves target differences cleanly across all five targets", () => {
+  const tutorialsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../content/tutorials");
+  const load = (id) => JSON.parse(fs.readFileSync(path.join(tutorialsDir, `${id}.json`), "utf8"));
+
+  const richMedia = load("rich-media-notes");
+  const richWindows = resolveTutorialForTarget(richMedia, "windows", contract);
+  assert.equal(richWindows.steps.length, 4);
+  assert.ok(!richWindows.steps.some((s) => s.id === "media-transcription-overview"));
+
+  const richFoss = resolveTutorialForTarget(richMedia, "android-foss", contract);
+  assert.equal(richFoss.steps.length, 5);
+  const richPlay = resolveTutorialForTarget(richMedia, "android-play", contract);
+  assert.deepEqual(richFoss.steps, richPlay.steps);
+  assert.match(richFoss.steps[4].body, /transcribe and translate/);
+  assert.equal(richFoss.steps[4].variants.length, 1);
+  assert.deepEqual(richFoss.steps[4].variants[0].when, { not: "device.whisperModelDownloaded" });
+
+  const richIos = resolveTutorialForTarget(richMedia, "ios", contract);
+  assert.match(richIos.steps[4].body, /transcribe and translate/);
+  assert.equal(richIos.steps[4].variants.length, 1);
+
+  const scan = load("scan-a-reagent");
+  assert.equal(resolveTutorialForTarget(scan, "windows", contract), null);
+  assert.equal(resolveTutorialForTarget(scan, "ios", contract).steps[0].anchor, "tab.inventory");
+  assert.equal(resolveTutorialForTarget(scan, "android-play", contract).steps[0].anchor, "tab.storage");
+
+  const bench = load("bench-mode");
+  assert.equal(resolveTutorialForTarget(bench, "windows", contract), null);
+  assert.match(resolveTutorialForTarget(bench, "ios", contract).steps[4].body, /Apple Watch/);
+  assert.match(resolveTutorialForTarget(bench, "android-play", contract).steps[4].body, /Wear OS/);
+  assert.doesNotMatch(resolveTutorialForTarget(bench, "macos", contract).steps[4].body, /Watch|Wear OS/);
+  assert.doesNotMatch(resolveTutorialForTarget(bench, "android-foss", contract).steps[2].body, /wake word/);
+
+  const benchCommands = load("bench-mode-commands");
+  assert.equal(resolveTutorialForTarget(benchCommands, "windows", contract), null);
+  assert.doesNotMatch(resolveTutorialForTarget(benchCommands, "android-foss", contract).steps[5].body, /wake word/);
+
+  const accessible = load("accessible-bench");
+  assert.equal(resolveTutorialForTarget(accessible, "windows", contract), null);
+  assert.match(resolveTutorialForTarget(accessible, "ios", contract).steps[4].body, /Apple Watch/);
+  assert.match(resolveTutorialForTarget(accessible, "android-play", contract).steps[4].body, /Wear OS/);
+  assert.doesNotMatch(resolveTutorialForTarget(accessible, "macos", contract).steps[4].body, /Watch|Wear OS/);
+
+  const backup = load("back-up-your-notebook");
+  assert.equal(resolveTutorialForTarget(backup, "windows", contract), null);
+  assert.ok(resolveTutorialForTarget(backup, "ios", contract) !== null);
+
+  const tour = load("find-your-way-around");
+  assert.match(resolveTutorialForTarget(tour, "ios", contract).steps[5].body, /gear next to the tabs/);
+  assert.match(resolveTutorialForTarget(tour, "macos", contract).steps[5].body, /Cupcake > Settings/);
+  assert.match(resolveTutorialForTarget(tour, "android-play", contract).steps[5].body, /More tab/);
+  assert.match(resolveTutorialForTarget(tour, "windows", contract).steps[5].body, /navigation pane/);
 });

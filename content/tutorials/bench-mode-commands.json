@@ -1,10 +1,11 @@
 {
   "id": "bench-mode-commands",
-  "version": 1,
+  "version": 2,
   "title": "Bench Mode commands for stock and measurements",
   "summary": "Log structured measurements to Bench Values, reserve reagent stock, and record a protocol variation directly from the Bench Mode command bar.",
   "topic": "Bench Mode",
   "estimatedMinutes": 5,
+  "requires": "feature.benchMode",
   "steps": [
     {
       "id": "open-seeded-session",
@@ -92,6 +93,16 @@
       "id": "bench-safety-overview",
       "title": "Undo, wake word, and narration",
       "body": "Every stock or measurement mutation asks for confirmation first, and you can say or type \"undo\" or \"cancel\" anytime. You can also enable push-to-talk, offline wake word, and experimental on-device multi-action narration in Settings.",
+      "variants": [
+        {
+          "id": "no-wake-word",
+          "when": {
+            "not": "bench.wakeWord"
+          },
+          "title": "Undo and push-to-talk",
+          "body": "Every stock or measurement mutation asks for confirmation first, and you can say or type \"undo\" or \"cancel\" anytime. You can also enable push-to-talk in Settings."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

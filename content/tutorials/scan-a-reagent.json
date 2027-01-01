@@ -1,22 +1,25 @@
 {
   "id": "scan-a-reagent",
-  "version": 1,
+  "version": 2,
   "title": "Scan a reagent",
   "summary": "Find a stored reagent by scanning its barcode, and link a new label to a reagent that has none.",
   "topic": "Stock",
   "estimatedMinutes": 4,
+  "requires": "scanner.camera",
   "steps": [
     {
       "id": "open-storage",
       "title": "Open storage",
       "body": "Open the Inventory tab to browse your lab's storage locations.",
-      "bodyOverrides": {
-        "android": "Open the Storage tab to browse your lab's storage locations."
-      },
       "anchor": "tab.inventory",
-      "anchorOverrides": {
-        "android": "tab.storage"
-      },
+      "variants": [
+        {
+          "id": "android-storage-tab",
+          "when": "platform:android",
+          "body": "Open the Storage tab to browse your lab's storage locations.",
+          "anchor": "tab.storage"
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "storageList"
@@ -26,10 +29,14 @@
       "id": "scan-kanamycin",
       "title": "Scan a labelled bottle",
       "body": "Choose Scan Barcode, then Scan Single Barcode. The tutorial uses a simulated scanner instead of the camera: pick the CUP-KAN-0001 label on the Kanamycin bottle. Cupcake opens the reagent it belongs to.",
-      "bodyOverrides": {
-        "android": "Tap the scan button, then Scan Single Barcode. The tutorial uses a simulated scanner instead of the camera: pick the CUP-KAN-0001 label on the Kanamycin bottle. Cupcake opens the reagent it belongs to."
-      },
       "anchor": "storage.scanBarcode",
+      "variants": [
+        {
+          "id": "android-scan-button",
+          "when": "platform:android",
+          "body": "Tap the scan button, then Scan Single Barcode. The tutorial uses a simulated scanner instead of the camera: pick the CUP-KAN-0001 label on the Kanamycin bottle. Cupcake opens the reagent it belongs to."
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "storedReagentDetail:22222222-0001-4000-8000-000000000002"
@@ -47,10 +54,14 @@
       "id": "link-new-label",
       "title": "Link a new label",
       "body": "Go back to storage and scan again, this time picking CUP-NEW-0001. No reagent has that label yet, so choose Bind to Existing Reagent and pick SOC Medium.",
-      "bodyOverrides": {
-        "android": "Go back to storage and scan again, this time picking CUP-NEW-0001. No reagent has that label yet, so choose Bind Existing and pick SOC Medium."
-      },
       "anchor": "storage.scanBarcode",
+      "variants": [
+        {
+          "id": "android-bind-existing",
+          "when": "platform:android",
+          "body": "Go back to storage and scan again, this time picking CUP-NEW-0001. No reagent has that label yet, so choose Bind Existing and pick SOC Medium."
+        }
+      ],
       "completion": {
         "kind": "recordExists",
         "entity": "stored_reagents",
@@ -65,6 +76,15 @@
       "id": "scan-stand",
       "title": "Scanning many bottles",
       "body": "For stocktakes, Continuous Scan Stand in the same menu keeps the camera open, so you can scan bottle after bottle. A label that matches no reagent can be added as a new reagent or bound to an existing one.",
+      "variants": [
+        {
+          "id": "no-camera-attached",
+          "when": {
+            "not": "device.camera"
+          },
+          "body": "On devices with a camera, Continuous Scan Stand keeps the camera open so you can scan bottle after bottle. Without a camera attached, you can still search by barcode or connect an external camera or USB barcode scanner."
+        }
+      ],
       "completion": {
         "kind": "manual"
       }

@@ -1,18 +1,23 @@
 {
   "id": "back-up-your-notebook",
-  "version": 1,
+  "version": 2,
   "title": "Back up your notebook",
   "summary": "Export an encrypted backup of your notebook and learn how restoring one works.",
   "topic": "Getting started",
   "estimatedMinutes": 3,
+  "requires": "feature.backup",
   "steps": [
     {
       "id": "open-backup",
       "title": "Where backups live",
       "body": "Open Settings and choose Backup & Restore. Everything about backups for the notebook you're in is on this one screen.",
-      "bodyOverrides": {
-        "android": "Open the More tab and choose Backup & Restore. Everything about backups for the notebook you're in is on this one screen."
-      },
+      "variants": [
+        {
+          "id": "android-backup-settings",
+          "when": "platform:android",
+          "body": "Open the More tab and choose Backup & Restore. Everything about backups for the notebook you're in is on this one screen."
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "backupSettings"
@@ -22,10 +27,14 @@
       "id": "export-backup",
       "title": "Export an encrypted backup",
       "body": "Choose Export Encrypted Backup, enter a passphrase of at least 8 characters twice, then choose Create & Verify Backup. In the tutorial the export is simulated, so no file is saved.",
-      "bodyOverrides": {
-        "android": "Tap Export Encrypted Backup, enter a passphrase of at least 8 characters twice, then tap Create & Verify. In the tutorial the export is simulated, so no file is saved."
-      },
       "anchor": "backup.export",
+      "variants": [
+        {
+          "id": "android-export-backup",
+          "when": "platform:android",
+          "body": "Tap Export Encrypted Backup, enter a passphrase of at least 8 characters twice, then tap Create & Verify. In the tutorial the export is simulated, so no file is saved."
+        }
+      ],
       "completion": {
         "kind": "screenVisible",
         "screen": "backupExported"
